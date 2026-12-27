@@ -1,0 +1,255 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  STAFF
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  RESCHEDULED
+  COMPLETED
+  CANCELLED
+}
+
+enum LeadCategory {
+  NEW_LEAD
+  QUALIFIED_LEAD
+  BOOKED_APPOINTMENT
+  FOLLOW_UP
+  LOST_INACTIVE
+}
+
+enum GalleryCategory {
+  SKIN_FADES
+  CLASSIC_HAIRCUTS
+  BEARD_GROOMING
+  TRANSFORMATIONS
+  BARBER_WORK
+  SALON_INTERIOR
+}
+
+enum TestimonialStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum EmailType {
+  TRANSACTIONAL
+  PROMOTIONAL
+}
+
+model AdminUser {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  role         UserRole  @default(ADMIN)
+  active       Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model Service {
+  id                 String        @id @default(cuid())
+  slug               String        @unique
+  name               String
+  shortDescription   String
+  description        String?
+  durationMinutes    Int           @default(30)
+  priceCents         Int?
+  priceLabel         String        @default("Price TBD — Owner to confirm")
+  isPlaceholderPrice Boolean       @default(true)
+  category           String        @default("Grooming")
+  imageUrl           String
+  featured           Boolean       @default(false)
+  active             Boolean       @default(true)
+  sortOrder          Int           @default(0)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  appointments       Appointment[]
+}
+
+model Barber {
+  id              String        @id @default(cuid())
+  slug            String        @unique
+  name            String
+  title           String
+  specialization  String
+  experienceLabel String
+  bio             String
+  imageUrl        String
+  isPlaceholder   Boolean       @default(true)
+  featured        Boolean       @default(false)
+  active          Boolean       @default(true)
+  sortOrder       Int           @default(0)
+  availability    Json?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  appointments    Appointment[]
+}
+
+model Customer {
+  id             String        @id @default(cuid())
+  fullName       String
+  email          String        @unique
+  phone          String
+  contactConsent Boolean       @default(true)
+  marketingOptIn Boolean       @default(false)
+  notes          String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  appointments   Appointment[]
+  leads          Lead[]
+}
+
+model Appointment {
+  id              String            @id @default(cuid())
+  referenceNumber String            @unique
+  customerId      String
+  customer        Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  serviceId       String
+  service         Service           @relation(fields: [serviceId], references: [id])
+  barberId        String?
+  barber          Barber?           @relation(fields: [barberId], references: [id])
+  preferredDate   String
+  preferredTime   String
+  startAtUtc      DateTime
+  endAtUtc        DateTime
+  timezone        String            @default("America/Toronto")
+  instructions    String?
+  contactConsent  Boolean           @default(true)
+  status          AppointmentStatus @default(PENDING)
+  ownerNotes      String?
+  idempotencyKey  String?           @unique
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  lead            Lead?
+
+  @@index([barberId, startAtUtc, endAtUtc])
+  @@index([status, preferredDate])
+}
+
+model Lead {
+  id                       String       @id @default(cuid())
+  customerId               String?
+  customer                 Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  appointmentId            String?      @unique
+  appointment              Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  source                   String       @default("website")
+  fullName                 String
+  email                    String
+  phone                    String?
+  contactConsent           Boolean      @default(true)
+  marketingOptIn           Boolean      @default(false)
+  requestedService         String?
+  preferredBarber          String?
+  preferredDate            String?
+  preferredTime            String?
+  message                  String?
+  aiIntent                 String?
+  aiBookingInterest        String?
+  aiSummary                String?
+  aiRecommendedAction      String?
+  scoreBookingIntent       Int          @default(0)
+  scoreDateClarity         Int          @default(0)
+  scoreServiceClarity      Int          @default(0)
+  scoreContactCompleteness Int          @default(0)
+  scoreUrgency             Int          @default(0)
+  totalScore               Int          @default(0)
+  category                 LeadCategory @default(NEW_LEAD)
+  sheetRowId               String?
+  syncedToSheets           Boolean      @default(false)
+  n8nTriggered             Boolean      @default(false)
+  followUpAt               DateTime?
+  notes                    String?
+  createdAt                DateTime     @default(now())
+  updatedAt                DateTime     @updatedAt
+
+  @@index([category, totalScore])
+  @@index([email])
+}
+
+model GalleryItem {
+  id        String          @id @default(cuid())
+  title     String
+  category  GalleryCategory
+  imageUrl  String
+  altText   String
+  featured  Boolean         @default(false)
+  sortOrder Int             @default(0)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+}
+
+model Testimonial {
+  id            String            @id @default(cuid())
+  displayName   String
+  rating        Int               @default(5)
+  comment       String
+  reviewDate    String
+  imageUrl      String?
+  isPlaceholder Boolean           @default(false)
+  status        TestimonialStatus @default(PENDING)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+}
+
+model BusinessSettings {
+  id                String   @id @default("default")
+  businessName      String   @default("Ali's Hair Salon")
+  tagline           String   @default("Precision Cuts. Timeless Confidence.")
+  addressLine1      String   @default("6415 Steeles Avenue East")
+  addressLine2      String   @default("Scarborough, ON M1X 0C7")
+  country           String   @default("Canada")
+  email             String   @default("ali.asgar31372@gmail.com")
+  phone             String?
+  timezone          String   @default("America/Toronto")
+  mapsEmbedUrl      String   @default("https://www.google.com/maps?q=6415+Steeles+Avenue+East,+Scarborough,+ON+M1X+0C7,+Canada&output=embed")
+  mapsDirectionsUrl String   @default("https://www.google.com/maps/dir/?api=1&destination=6415+Steeles+Avenue+East,+Scarborough,+ON+M1X+0C7,+Canada")
+  hoursJson         Json
+  updatedAt         DateTime @updatedAt
+}
+
+model ContactMessage {
+  id             String   @id @default(cuid())
+  fullName       String
+  email          String
+  phone          String?
+  subject        String
+  message        String
+  contactConsent Boolean  @default(true)
+  status         String   @default("NEW")
+  createdAt      DateTime @default(now())
+}
+
+model EmailLog {
+  id        String    @id @default(cuid())
+  type      EmailType @default(TRANSACTIONAL)
+  recipient String
+  subject   String
+  status    String
+  error     String?
+  relatedId String?
+  sentAt    DateTime  @default(now())
+}
+
+model EmailPreference {
+  id               String    @id @default(cuid())
+  email            String    @unique
+  promotionalOptIn Boolean   @default(false)
+  unsubscribeToken String    @unique @default(cuid())
+  unsubscribedAt   DateTime?
+  updatedAt        DateTime  @updatedAt
+}

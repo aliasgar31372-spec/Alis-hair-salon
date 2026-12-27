@@ -1,0 +1,143 @@
+{
+  "name": "Ali's Hair Salon — AI Lead Qualification & CRM Automation (No WhatsApp)",
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Webhook Trigger (Website Submission)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [180, 360],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "alis-hair-salon-leads",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "2",
+      "name": "Input Validation & Consent Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [420, 360],
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst lead = body.lead || body;\nif (!lead.email || !lead.fullName) {\n  throw new Error('Missing required customer name or email.');\n}\nif (lead.contactConsent !== true && lead.contactConsent !== 'YES') {\n  throw new Error('Customer contact consent is required.');\n}\nreturn [{ json: {\n  leadId: lead.leadId || '',\n  fullName: String(lead.fullName).trim(),\n  email: String(lead.email).trim().toLowerCase(),\n  phone: String(lead.phone || '').replace(/[^\\d+\\-()\\s]/g, '').trim(),\n  source: lead.source || body.event || 'website',\n  requestedService: lead.requestedService || '',\n  preferredBarber: lead.preferredBarber || '',\n  preferredDate: lead.preferredDate || '',\n  preferredTime: lead.preferredTime || '',\n  message: lead.message || lead.aiSummary || '',\n  contactConsent: 'YES',\n  timestamp: new Date().toISOString()\n}}];"
+      }
+    },
+    {
+      "id": "3",
+      "name": "Google Sheets Lookup (Duplicate Detection)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [680, 360],
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "mode": "env", "value": "={{ $env.GOOGLE_SHEETS_SPREADSHEET_ID }}" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "New Leads" },
+        "filtersUI": {
+          "values": [{ "lookupColumn": "Email", "lookupValue": "={{ $json.email }}" }]
+        }
+      }
+    },
+    {
+      "id": "4",
+      "name": "Gemini AI Lead Qualification (Structured JSON)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [940, 360],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + $env.GEMINI_API_KEY }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: 'Qualify this Ali Hair Salon lead strictly from provided data. Never invent availability, prices, or confirmations. Score: bookingIntent (0-35), dateClarity (0-20), serviceClarity (0-15), contactCompleteness (0-15), urgency (0-15). Return JSON with aiIntent, aiBookingInterest, requestedService, preferredBarber, preferredDate, preferredTime, scoreBookingIntent, scoreDateClarity, scoreServiceClarity, scoreContactCompleteness, scoreUrgency, category (NEW_LEAD|QUALIFIED_LEAD|BOOKED_APPOINTMENT|FOLLOW_UP|LOST_INACTIVE), aiRecommendedAction, aiSummary. Lead: ' + JSON.stringify($node['Input Validation & Consent Check'].json) }] }], generationConfig: { responseMimeType: 'application/json' } }) }}"
+      }
+    },
+    {
+      "id": "5",
+      "name": "Structured Output Parser & Lead Scoring Code",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 360],
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.candidates?.[0]?.content?.parts?.[0]?.text || '{}';\nconst ai = JSON.parse(raw);\nconst base = $node['Input Validation & Consent Check'].json;\nconst clamp = (n, max) => Math.max(0, Math.min(max, Math.round(Number(n) || 0)));\nconst sIntent = clamp(ai.scoreBookingIntent, 35);\nconst sDate = clamp(ai.scoreDateClarity, 20);\nconst sService = clamp(ai.scoreServiceClarity, 15);\nconst sContact = clamp(ai.scoreContactCompleteness, 15);\nconst sUrgency = clamp(ai.scoreUrgency, 15);\nconst totalScore = sIntent + sDate + sService + sContact + sUrgency;\nconst allowed = ['NEW_LEAD','QUALIFIED_LEAD','BOOKED_APPOINTMENT','FOLLOW_UP','LOST_INACTIVE'];\nconst category = base.source === 'appointment.requested' ? 'BOOKED_APPOINTMENT' : (allowed.includes(ai.category) ? ai.category : (totalScore >= 70 ? 'QUALIFIED_LEAD' : 'NEW_LEAD'));\nreturn [{ json: { ...base, ...ai, scoreBookingIntent: sIntent, scoreDateClarity: sDate, scoreServiceClarity: sService, scoreContactCompleteness: sContact, scoreUrgency: sUrgency, totalScore, category } }];"
+      }
+    },
+    {
+      "id": "6",
+      "name": "Switch Category Router (5 CRM Tabs)",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [1460, 360],
+      "parameters": {
+        "rules": {
+          "values": [
+            { "outputKey": "New Leads", "conditions": { "string": [{ "value1": "={{ $json.category }}", "value2": "NEW_LEAD" }] } },
+            { "outputKey": "Qualified Leads", "conditions": { "string": [{ "value1": "={{ $json.category }}", "value2": "QUALIFIED_LEAD" }] } },
+            { "outputKey": "Booked Appointments", "conditions": { "string": [{ "value1": "={{ $json.category }}", "value2": "BOOKED_APPOINTMENT" }] } },
+            { "outputKey": "Follow-Up", "conditions": { "string": [{ "value1": "={{ $json.category }}", "value2": "FOLLOW_UP" }] } },
+            { "outputKey": "Lost-Inactive", "conditions": { "string": [{ "value1": "={{ $json.category }}", "value2": "LOST_INACTIVE" }] } }
+          ]
+        }
+      }
+    },
+    {
+      "id": "7",
+      "name": "Google Sheets Insert/Update",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1740, 260],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "mode": "env", "value": "={{ $env.GOOGLE_SHEETS_SPREADSHEET_ID }}" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "={{ $json.category === 'BOOKED_APPOINTMENT' ? 'Booked Appointments' : $json.category === 'QUALIFIED_LEAD' ? 'Qualified Leads' : $json.category === 'FOLLOW_UP' ? 'Follow-Up' : $json.category === 'LOST_INACTIVE' ? 'Lost-Inactive' : 'New Leads' }}" },
+        "columns": { "mappingMode": "autoMapInputData" }
+      }
+    },
+    {
+      "id": "8",
+      "name": "Gmail Owner Notification",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1740, 440],
+      "parameters": {
+        "sendTo": "ali.asgar31372@gmail.com",
+        "subject": "={{ '[Lead ' + $json.totalScore + '/100] ' + $json.fullName + ' — ' + $json.category }}",
+        "message": "={{ 'New lead received for Ali\\'s Hair Salon.\\nName: ' + $json.fullName + '\\nEmail: ' + $json.email + '\\nService: ' + $json.requestedService + '\\nScore: ' + $json.totalScore + '/100\\nSummary: ' + $json.aiSummary }}"
+      }
+    },
+    {
+      "id": "9",
+      "name": "Follow-Up Schedule Check",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1980, 440],
+      "parameters": {
+        "conditions": {
+          "string": [{ "value1": "={{ $json.category }}", "value2": "FOLLOW_UP" }]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Trigger (Website Submission)": { "main": [[{ "node": "Input Validation & Consent Check", "type": "main", "index": 0 }]] },
+    "Input Validation & Consent Check": { "main": [[{ "node": "Google Sheets Lookup (Duplicate Detection)", "type": "main", "index": 0 }]] },
+    "Google Sheets Lookup (Duplicate Detection)": { "main": [[{ "node": "Gemini AI Lead Qualification (Structured JSON)", "type": "main", "index": 0 }]] },
+    "Gemini AI Lead Qualification (Structured JSON)": { "main": [[{ "node": "Structured Output Parser & Lead Scoring Code", "type": "main", "index": 0 }]] },
+    "Structured Output Parser & Lead Scoring Code": { "main": [[{ "node": "Switch Category Router (5 CRM Tabs)", "type": "main", "index": 0 }]] },
+    "Switch Category Router (5 CRM Tabs)": {
+      "main": [
+        [{ "node": "Google Sheets Insert/Update", "type": "main", "index": 0 }, { "node": "Gmail Owner Notification", "type": "main", "index": 0 }],
+        [{ "node": "Google Sheets Insert/Update", "type": "main", "index": 0 }, { "node": "Gmail Owner Notification", "type": "main", "index": 0 }],
+        [{ "node": "Google Sheets Insert/Update", "type": "main", "index": 0 }, { "node": "Gmail Owner Notification", "type": "main", "index": 0 }],
+        [{ "node": "Google Sheets Insert/Update", "type": "main", "index": 0 }, { "node": "Gmail Owner Notification", "type": "main", "index": 0 }],
+        [{ "node": "Google Sheets Insert/Update", "type": "main", "index": 0 }]
+      ]
+    },
+    "Gmail Owner Notification": { "main": [[{ "node": "Follow-Up Schedule Check", "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Toronto"
+  }
+}
