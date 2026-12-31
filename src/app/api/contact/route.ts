@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
         preferredDate: null,
         preferredTime: null,
         aiIntent: "inquiry",
-        aiBookingInterest: false,
+        aiBookingInterest: "LOW",
         aiSummary: message.slice(0, 240),
         aiRecommendedAction: "Follow up via email",
         scoreBookingIntent: 0,
