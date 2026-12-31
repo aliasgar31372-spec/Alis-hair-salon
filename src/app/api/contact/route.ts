@@ -99,7 +99,7 @@ export async function POST(req: NextRequest) {
         scoreContactCompleteness: 0,
         scoreUrgency: 0,
         totalScore: 0,
-        category: "cold",
+        category: "NEW_LEAD",
         usedFallback: true,
       };
     }
