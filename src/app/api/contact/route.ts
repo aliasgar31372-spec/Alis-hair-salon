@@ -100,7 +100,8 @@ export async function POST(req: NextRequest) {
         scoreUrgency: 0,
         totalScore: 0,
         category: "cold",
-      } as Awaited<ReturnType<typeof qualifyLeadWithGemini>>;
+        usedFallback: true,
+      };
     }
 
     if (dbReady) {
@@ -206,3 +207,4 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unable to send message right now." }, { status: 500 });
   }
 }
+
